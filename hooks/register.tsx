@@ -34,6 +34,21 @@ async function wake($: EngineInterface, isWorking: number) {
   }
 }
 
+// El tema pone la escena detrás de la conversación y deja los paneles casi
+// transparentes para que se vea la nieve. Apagar la nieve lo quita entero, así
+// que los mensajes y la caja del prompt vuelven a su aspecto normal.
+async function applyTheme($: EngineInterface, on: boolean) {
+  try {
+    if (on) {
+      await $.theme.set({ backdrop: { scene: 'xmas-snow', glass: { blur: 0, opacity: 0.12 } } })
+    } else {
+      await $.theme.clear()
+    }
+  } catch {
+    // un build sin escenas
+  }
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     lastActive = await $.clock.now()
@@ -49,11 +64,7 @@ export const register: Register = on => {
       name: 'nieve',
       description: 'Enciende o apaga la nieve navideña y la mascota',
     })
-    try {
-      await $.theme.set({ backdrop: { scene: 'xmas-snow', glass: { blur: 0, opacity: 0.12 } } })
-    } catch {
-      // un build sin escenas
-    }
+    if (await read($, enabled)) await applyTheme($, true)
 
     return next(e)
   })
@@ -76,6 +87,7 @@ export const register: Register = on => {
   on('command.run', { command: 'nieve' }, async $ => {
     const now = !(await read($, enabled))
     await update($, enabled, () => now)
+    await applyTheme($, now)
 
     return { text: now ? 'Nieve encendida.' : 'Nieve apagada. /nieve la vuelve a encender.' }
   })
