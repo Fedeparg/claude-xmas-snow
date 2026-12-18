@@ -114,13 +114,11 @@ const scene = picture(p => {
   // ---------------- el montón de nieve ----------------
   if (y > top - 4 && y < top + PILE + 6 && x > left && x < right) {
     const u = (x - left) / (right - left)
-    const hgt = hAt(u)
-    const surf = top + hgt + 1.4 * sin(x * 0.13) + 0.9 * sin(x * 0.41)
+    const hgt = hAt(u) * smoothstep(0, 22, x - left) * smoothstep(0, 22, right - x)
+    const surf = top + hgt + 1.6 * sin(x * 0.13 + 2 * sin(x * 0.031))
     const a = clamp((surf - y) / px + 0.5, 0, 1) * smoothstep(0.4, 2.2, hgt)
     const shade = clamp((y - top) / PILE, 0, 1)
-    // brillos sueltos en la superficie
-    const glint = smoothstep(0.985, 1, hash(floor(x * 0.5) + floor(time * 3) * 13.1)) * smoothstep(3, 0, abs(y - surf + 2))
-    c = over(c, vec3(mix(vec3(0.76, 0.86, 0.97), vec3(1, 1, 1), shade) + glint * 0.4), a * 0.97)
+    c = over(c, vec3(mix(vec3(0.76, 0.86, 0.97), vec3(1, 1, 1), shade)), a * 0.97)
   }
 
   // ---------------- la mascota ----------------
@@ -162,7 +160,7 @@ const scene = picture(p => {
   const shaking = hm >= 27.5 && hm < 29 && !asleep && !working
   const shakeX = shaking ? (mod(floor(time * 14), 2) * 2 - 1) * 2 : 0
 
-  const sitting = working || asleep
+  const sitting = asleep
   const sit = sitting ? -2 * U : 0
   const breathe = asleep ? mod(floor(time * 0.8), 2) : 0
 
@@ -183,50 +181,62 @@ const scene = picture(p => {
   const G = (g: number) => (g - 9) * U
   const cellU = (g0: number, g1: number, y0: number, y1: number) => box(qx, qy, G(g0), G(g1), y0, y1)
 
-  if (abs(x - ox) < 64 && y > ground - 22 && y < ground + 125) {
+  if (abs(x - ox) < 52 && y > ground - 2 && y < ground + 118) {
     // naranja: patas, brazos y cuerpo, todo en una sola mezcla
-    let aO = cellU(3, 15, 2 * U, 10 * U)
+    let aO = cellU(working ? 5 : 3, 15, 2 * U, 10 * U)
     if (!sitting) {
       for (const leg of [4, 6, 11, 13]) {
         const lift = moving > 0.5 ? mod(leg + step, 2) * 3 : dancing ? mod(leg + floor(time * 4), 2) * 3 : 0
-        aO = max(aO, cellU(leg, leg + 1, lift, 2 * U))
+        const lg = leg + (working && leg < 9 ? 1 : 0)
+        aO = max(aO, cellU(lg, lg + 1, lift, 2 * U))
       }
     }
     const typing = working ? mod(floor(time * 11), 2) * 3 : 0
     const typing2 = working ? 3 - typing : 0
     const leftUp = waving ? 2 + mod(floor(time * 5), 2) * 2 * U : dancing ? (sway < 0 ? 2 * U : 0) : windup ? 2 * U : 0
     const rightUp = dancing ? (sway > 0 ? 2 * U : 0) : 0
-    aO = max(aO, cellU(1, 3, 4 * U + leftUp - typing, 6 * U + leftUp - typing))
-    aO = max(aO, cellU(15, 17, 4 * U + rightUp - typing2, 6 * U + rightUp - typing2))
+    aO = max(aO, cellU(1, 3, 4 * U + leftUp - typing, 6 * U + leftUp - typing) * (working ? 0 : 1))
+    aO = max(aO, cellU(15, 17, 4 * U + rightUp - typing2, 6 * U + rightUp - typing2) * (working ? 0 : 1))
     c = over(c, orange, aO)
+    if (working) {
+      // lateral en sombra y el brazo que teclea, alargado hacia el portátil
+      const side = vec3(0.7, 0.37, 0.27)
+      c = over(c, side, max(cellU(3, 5, 2 * U, 10 * U), cellU(1, 3, 3 * U - typing, 4.6 * U - typing)))
+    }
 
     // ojos: huecos verticales; miran al ratón, parpadean, se cierran al dormir
     const blink = mod(time, 4.3) < 0.13 || asleep
     const lookingAround = idle && abs(act - 0) < 0.5
-    const eyeDx = lookingAround ? (t < 1.5 ? -0.8 : t < 3 ? 0.8 : 0) : working ? 0 : lookX * 0.8 * face
+    const eyeDx = lookingAround ? (t < 1.5 ? -0.8 : t < 3 ? 0.8 : 0) : working ? -0.8 : lookX * 0.8 * face
     const eyeDy = working ? -3 : lookingAround ? 0 : lookY * 3
     const eyeH = blink ? 2 : 2 * U
     const ey0 = 6 * U + eyeDy + (blink ? 1 : 0)
-    c = over(c, dark, max(cellU(5 + eyeDx, 6 + eyeDx, ey0, ey0 + eyeH), cellU(12 + eyeDx, 13 + eyeDx, ey0, ey0 + eyeH)))
+    const eL = working ? 6.5 : 5
+    const eR = working ? 11 : 12
+    c = over(c, dark, max(cellU(eL + eyeDx, eL + 1 + eyeDx, ey0, ey0 + eyeH), cellU(eR + eyeDx, eR + 1 + eyeDx, ey0, ey0 + eyeH)))
 
-    // gorro de Papá Noel, de píxeles cuadrados (filas de U)
+    // gorro de Papá Noel suave: cono curvo que cae hacia un lado, ribete y pompón redondos
     const hy = qy - 10 * U
     const hx = qx + shakeX
+    const soft = (d: number) => clamp(0.5 - d * ipx, 0, 1)
     const sag = asleep ? 1 : 0
-    const pom = idle ? mod(floor(time * 1.5), 2) : 0
-    const hcell = (g0: number, g1: number, r0: number, r1: number) => box(hx, hy, G(g0), G(g1), r0 * U, r1 * U)
-    let aR = hcell(4, 14, 2, 4)
-    aR = max(aR, hcell(6, 14, 4, 6))
-    aR = max(aR, hcell(8, 14, 6, 8 - sag))
-    aR = max(aR, hcell(10 + sag, 15, 8 - sag, 9 - sag))
-    aR = max(aR, hcell(12 + sag, 16 + sag, 9 - 2 * sag, 10 - 2 * sag))
-    c = over(c, red, aR)
-    let aW = hcell(2, 16, 0, 2)
-    aW = max(aW, hcell(15 + pom + sag, 18 + pom + sag, 8 - 2 * sag, 11 - 2 * sag))
-    // nieve acumulada en el gorro
-    aW = max(aW, hcell(6, 6 + floor(hatSnow * 4), 6, 7) * step01(hatSnow, 0.15))
-    aW = max(aW, hcell(9, 9 + floor(hatSnow * 3), 8, 9) * step01(hatSnow, 0.5))
-    c = over(c, white, aW)
+    const tipDrop = 12 * sag
+    const ht = clamp((hy - 6) / 46, 0, 1)
+    const drift = (22 + 6 * sag) * ht * ht
+    const halfW = mix(31, 3.5, ht)
+    const coneD = max(abs(hx - drift) - halfW, max(6 - hy, hy - (52 - tipDrop * ht)))
+    c = over(c, red, soft(coneD))
+    // ribete blanco con esquinas redondas
+    const bq = vec2(abs(hx) - 33, abs(hy - 5) - 1.5)
+    const brimD = length(vec2(max(bq, 0))) + min(max(bq.x, bq.y), 0) - 5
+    // pompón que se balancea
+    const sw = idle ? 2 * sin(time * 2.2) : 0
+    const pomD = length(vec2(hx - (24 + 6 * sag + sw), hy - (53 - tipDrop))) - 7.5
+    // nieve acumulada encima del cono
+    const lump = hatSnow * 4.5
+    const onSlope = hx - drift < 0 && hy > 13 && hy < 50 - tipDrop * ht ? 1 : 0
+    const snowD = hatSnow > 0.05 && onSlope > 0.5 ? max(-coneD, coneD - lump) : 99
+    c = over(c, white, soft(min(min(brimD, pomD), snowD)))
   }
 
   // las partes que salen del cuerpo, cada una en su caja
@@ -245,21 +255,40 @@ const scene = picture(p => {
       }
     }
 
-    // bola de nieve
-    if (throwing && t > 1.4 && t < 2.7 && qx < 0 && qx > -260 && qy > 20 && qy < 110) {
-      const s = (t - 1.4) / 1.3
-      const bx = -1 - s * 46
-      const by = 6 * U + 90 * sin(PI * s) * 0.6
-      c = over(c, white, cellU(bx, bx + 2, by, by + 2 * U))
+    // bola de nieve: redonda, hace un arco y se deshace al caer en el suelo
+    if (throwing && t > 1.4 && t < 3.1 && qx < 10 && qx > -330 && qy > -10 && qy < 130) {
+      const s = clamp((t - 1.4) / 1.25, 0, 1)
+      const bx = -45 - s * 250
+      const by = mix(38, 5, s) + 70 * sin(PI * s)
+      if (t < 2.65) {
+        c = over(c, white, clamp(0.5 - (length(vec2(qx - bx, qy - by)) - 5.5) * ipx, 0, 1))
+      } else {
+        const f = clamp((t - 2.65) / 0.45, 0, 1)
+        for (const k of [0, 1, 2]) {
+          const a = PI * (0.2 + k * 0.3)
+          const cx = bx + 26 * f * sin(a - PI / 2) * -1
+          const cy = 4 + 18 * f * sin(a) - 30 * f * f
+          c = over(c, white, clamp(0.5 - (length(vec2(qx - cx, qy - max(cy, 1))) - 2.6) * ipx, 0, 1) * (1 - f))
+        }
+      }
     }
 
     // trabajando: portátil delante y puntos de "escribiendo"
-    if (working && abs(qx) < 80 && qy > 6 && qy < 70) {
-      // sentado, el suelo queda en qy = 2U: tapa del portátil vista por detrás
-      c = over(c, vec3(0.24, 0.26, 0.3), cellU(4, 14, 2 * U, 2 * U + 22))
-      c = over(c, vec3(0.42, 0.44, 0.5), cellU(3, 15, 2 * U, 2 * U + 2))
-      const glow = 0.6 + 0.4 * mod(floor(time * 2), 2)
-      c = over(c, vec3(orange * glow), cellU(8, 10, 2 * U + 9, 2 * U + 14))
+    if (working && qx > -90 && qx < 80 && qy > -4 && qy < 70) {
+      // portátil de perfil a su izquierda: base plana y tapa en escalera,
+      // con el brillo de la pantalla del lado de Clawd
+      const lap = vec3(0.56, 0.58, 0.63)
+      let aL = cellU(-3, 1, 0, 0.8 * U)
+      for (const k of [0, 1, 2, 3]) {
+        aL = max(aL, cellU(-3 - k * 0.8, -2.2 - k * 0.8, 0.8 * U + k * U, 1.8 * U + k * U))
+      }
+      c = over(c, lap, aL)
+      const glow = 0.5 + 0.5 * mod(floor(time * 3), 2)
+      let aG = 0
+      for (const k of [1, 2]) {
+        aG = max(aG, cellU(-2.2 - k * 0.8, -2 - k * 0.8, 0.8 * U + k * U, 1.8 * U + k * U))
+      }
+      c = over(c, vec3(orange), aG * glow)
       for (const k of [0, 1, 2]) {
         const on = mod(floor(time * 3) - k, 3) < 0.5 ? 1 : 0.35
         c = over(c, vec3(white * on), cellU(17 + k * 2, 18 + k * 2, 12 * U, 13 * U) * on)
@@ -293,7 +322,7 @@ function step01(v: number, edge: number) {
 // ---------------------------------------------------------------------------
 // Copos finos que caen, esquivan el ratón y se posan sobre la barra.
 const flakes = shapes(
-  { count: 1, instances: 180, cover: 2, draw: 'points' },
+  { count: 1, instances: 150, cover: 2, draw: 'points' },
   (v, i) => {
     const r1 = hash(i * 1.7 + 3)
     const r2 = hash(i * 3.1 + 7)
