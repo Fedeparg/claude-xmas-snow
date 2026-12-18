@@ -297,17 +297,17 @@ const scene = picture(p => {
 
     // dormido: zetas de píxeles que suben
     if (asleep && qx > 20 && qx < 115 && qy > 50 && qy < 150) {
-      for (const k of [0, 1]) {
-        const f = fract(time * 0.33 + k / 2)
+      for (const k of [0]) {
+        const f = fract(time * 0.45 + k)
         const zs = 0.6 + f * 0.6
         const zx = 16 + f * 6
         const zy = 12 * U + f * 70
         const zc = (g0: number, g1: number, y0: number, y1: number) =>
-          box(qx, qy, G(zx + g0 * zs), G(zx + g1 * zs), zy + y0 * zs * U, zy + y1 * zs * U)
+          box(qx, qy, G(zx + g0 * zs), G(zx + g1 * zs), zy + y0 * zs * U * 0.6, zy + y1 * zs * U * 0.6)
         const za = (1 - f) * smoothstep(0, 0.15, f)
-        c = over(c, white, zc(0, 3, 2, 3) * za)
-        c = over(c, white, zc(1, 2, 1, 2) * za)
-        c = over(c, white, zc(0, 3, 0, 1) * za)
+        // Z de verdad: barra arriba, diagonal de tres bloques y barra abajo
+        const zA = max(max(zc(0, 3, 4, 5), zc(0, 3, 0, 1)), max(zc(2, 3, 3, 4), max(zc(1, 2, 2, 3), zc(0, 1, 1, 2))))
+        c = over(c, white, zA * za)
       }
     }
   }

@@ -1,1 +1,1 @@
-{ "name": "xmas-snow", "version": "0.2.0", "description": "Nieve navideña: copos cayendo, nieve acumulada sobre el prompt, y una mascota con gorro y pala. /nieve lo apaga y lo enciende.", "types": "./types/index.d.ts" }
+{ "name": "xmas-snow", "version": "0.2.1", "description": "Nieve navideña: copos cayendo, nieve acumulada sobre el prompt, y una mascota con gorro y pala. /nieve lo apaga y lo enciende.", "types": "./types/index.d.ts" }
