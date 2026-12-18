@@ -12,17 +12,41 @@ const V = values({ working: [0, 1], sleep: [0, 1] })
 // ---------------------------------------------------------------------------
 // Dónde está la barra del prompt (el motor la da en 0..1, y hacia arriba).
 const valid = () => composer.z - composer.x > 0.05 && composer.w > composer.y
-const CL = () => (valid() ? composer.x : 0.23)
-const CR = () => (valid() ? composer.z : 0.965)
-const CT = () => (valid() ? composer.w : 0.175)
+
+// El motor da la caja en fracciones de la ventana, pero no siempre sirve:
+// - mientras hay una tarjeta encima del prompt (la de "siguiente paso", por
+//   ejemplo) la da como no válida;
+// - al reescalar, a veces no la vuelve a medir, y la fracción vieja aplicada al
+//   tamaño nuevo deja la nieve y la mascota a otra altura.
+// Así que guardamos la última caja válida junto con el tamaño de la ventana de
+// entonces, y la mantenemos anclada abajo y a la derecha (como la caja de
+// verdad) hasta que llegue otra válida.
+// texel 0 = (izquierda, derecha, arriba, -) en puntos; 1 = la caja guardada; 2 = el tamaño de entonces
+const frameBox: Buffer = buffer({ size: [3, 1], float: 32, filter: 'nearest' }, p => {
+  const oldC = frameBox.at(vec2(1, 0))
+  const oldS = frameBox.at(vec2(2, 0))
+  const ok = valid()
+  const have = oldS.x >= 1
+  const moved = abs(oldC.x - composer.x) + abs(oldC.y - composer.z) + abs(oldC.z - composer.w) > 0.00001
+  const changed = ok && (!have || moved)
+  const kc = changed ? vec4(composer.x, composer.z, composer.w, 0) : oldC
+  const ks = changed ? vec4(size.x, size.y, 0, 0) : oldS
+  const known = ok || have
+  // sin ninguna medida todavía: una caja típica, en puntos, abajo a la derecha
+  const right = known ? clamp(size.x - (1 - kc.y) * ks.x, min(160, size.x), size.x - 6) : size.x - 16
+  const left = known ? clamp(right - (kc.y - kc.x) * ks.x, 0, max(right - 120, 0)) : max(right - 720, 0)
+  const top = known ? clamp(kc.z * ks.y, 16, max(size.y - 150, 16)) : min(84, max(size.y - 150, 16))
+  return p.cell.x < 0.5 ? vec4(left, right, top, 0) : p.cell.x < 1.5 ? kc : ks
+})
+const box0 = () => frameBox.at(vec2(0, 0))
 
 const PILE = 30 // altura máxima del montón, en puntos
 const U = 5 // un "píxel" de la mascota, en puntos (las filas miden 2U: como en la terminal)
 const SEG = 5 // cada acción dura 5 s
 
 const hash = (n: number) => fract(sin(n * 12.9898) * 43758.5453)
-const homeX = () => CR() * size.x - 62
-const leftX = () => CL() * size.x + 70
+const homeX = () => box0().y - 62
+const leftX = () => box0().x + 70
 const seg = () => floor(time / SEG)
 const segT = () => time - seg() * SEG
 const busy = () => V.working > 0.5 || V.sleep > 0.5
@@ -43,7 +67,8 @@ const mascotX = () => {
 // Alturas de la nieve a lo largo de la barra: una columna por texel.
 const heights: Buffer = buffer({ size: [512, 1], float: 32, filter: 'nearest' }, p => {
   const u = p.uv.x
-  const xpt = mix(CL(), CR(), u) * size.x
+  const b = box0()
+  const xpt = mix(b.x, b.y, u)
   let h = heights.at(p.cell).x
   const gust = 0.55 + 0.45 * hash(floor(u * 40) + floor(time * 1.5) * 0.37)
   h = min(h + dt * 0.012 * gust, 1)
@@ -52,7 +77,7 @@ const heights: Buffer = buffer({ size: [512, 1], float: 32, filter: 'nearest' },
     h = 0
   }
   // el ratón aparta la nieve
-  const top = CT() * size.y
+  const top = b.z
   for (const q of pointers) {
     if (q.at.y > top - 30 && q.at.y < top + 70) {
       h = h * (1 - smoothstep(55, 0, abs(xpt - q.at.x)) * clamp(dt * 9, 0, 1))
@@ -65,9 +90,10 @@ const heights: Buffer = buffer({ size: [512, 1], float: 32, filter: 'nearest' },
 // Estado de la mascota, calculado una vez por fotograma en dos texels:
 // 0 = (x, suelo, cerca del ratón, clic), 1 = (mirada x, mirada y, -, -)
 const state: Buffer = buffer({ size: [2, 1], float: 32, filter: 'nearest' }, p => {
-  const top = CT() * size.y
-  const left = CL() * size.x
-  const right = CR() * size.x
+  const b = box0()
+  const top = b.z
+  const left = b.x
+  const right = b.y
   const mx = mascotX()
   const um = clamp((mx - left) / (right - left), 0, 1) * 511
   const g0 = floor(um)
@@ -95,9 +121,10 @@ const scene = picture(p => {
   const x = p.point.x
   const y = p.point.y
   const px = p.px
-  const top = CT() * size.y
-  const left = CL() * size.x
-  const right = CR() * size.x
+  const b = box0()
+  const top = b.z
+  const left = b.x
+  const right = b.y
   const over = (c: vec4, rgb: vec3, a: number) => vec4(c * (1 - a) + vec4(rgb * a, a))
   // rectángulo de bordes vivos (x0..x1, y0..y1) con antialias de un píxel
   const ipx = 1 / px
@@ -115,7 +142,7 @@ const scene = picture(p => {
   if (y > top - 4 && y < top + PILE + 6 && x > left && x < right) {
     const u = (x - left) / (right - left)
     const hgt = hAt(u) * smoothstep(0, 22, x - left) * smoothstep(0, 22, right - x)
-    const surf = top + hgt + 1.6 * sin(x * 0.13 + 2 * sin(x * 0.031))
+    const surf = top + hgt + 1.7 * sin(x * 0.13)
     const a = clamp((surf - y) / px + 0.5, 0, 1) * smoothstep(0.4, 2.2, hgt)
     const shade = clamp((y - top) / PILE, 0, 1)
     c = over(c, vec3(mix(vec3(0.76, 0.86, 0.97), vec3(1, 1, 1), shade)), a * 0.97)
@@ -264,8 +291,8 @@ const scene = picture(p => {
         c = over(c, white, clamp(0.5 - (length(vec2(qx - bx, qy - by)) - 5.5) * ipx, 0, 1))
       } else {
         const f = clamp((t - 2.65) / 0.45, 0, 1)
-        for (const k of [0, 1, 2]) {
-          const a = PI * (0.2 + k * 0.3)
+        for (const k of [0, 1]) {
+          const a = PI * (0.25 + k * 0.5)
           const cx = bx + 26 * f * sin(a - PI / 2) * -1
           const cy = 4 + 18 * f * sin(a) - 30 * f * f
           c = over(c, white, clamp(0.5 - (length(vec2(qx - cx, qy - max(cy, 1))) - 2.6) * ipx, 0, 1) * (1 - f))
@@ -328,14 +355,17 @@ const flakes = shapes(
     const r2 = hash(i * 3.1 + 7)
     const r3 = hash(i * 5.3 + 1)
     const speed = 24 + r2 * 46
-    const top = CT() * size.y
-    const y = size.y + 8 - mod(time * speed + r3 * size.y * 1.3, size.y + 16)
+    const b = box0()
+    const top = b.z
+    // la fase depende solo del tiempo: al cambiar el alto de la ventana los copos
+    // se estiran con ella en vez de saltar a otro sitio
+    const y = size.y + 8 - fract(time * speed / 900 + r3 * 1.3) * (size.y + 16)
     let x = r1 * size.x + sin(time * (0.6 + r3) + r3 * 6.28) * (8 + r2 * 14)
     for (const q of pointers) {
       const d = vec2(x - q.at.x, y - q.at.y)
       x = x + sign(d.x) * smoothstep(110, 0, length(d)) * 60
     }
-    const landed = x > CL() * size.x && x < CR() * size.x && y < top + 6
+    const landed = x > b.x && x < b.y && y < top + 6
     return {
       at: vec4(x / size.x * 2 - 1, y / size.y * 2 - 1, 0, 1),
       size: 1.6 + r2 * r2 * 4.4,
@@ -349,4 +379,4 @@ const flakes = shapes(
   },
 )
 
-export default shader({ fps: 60, passes: [heights, state, scene, flakes] })
+export default shader({ fps: 60, passes: [frameBox, heights, state, scene, flakes] })
